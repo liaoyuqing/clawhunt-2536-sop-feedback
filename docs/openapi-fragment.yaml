@@ -1,0 +1,232 @@
+# 会员空间平台 · SOP 步骤反馈接口 OpenAPI 文档片段（单号 2536 / S3-SOP-015）
+# 说明：本片段可与主应用 OpenAPI 合并；实际接口以本仓库 app/ 源码为准。
+openapi: 3.0.3
+info:
+  title: 会员空间平台 · SOP 步骤反馈接口
+  version: 1.0.0
+  description: 实现 SOP 步骤反馈（不清楚 / 不适用 / 有更好做法）及发布汇总。
+paths:
+  /api/sop/tasks/{task_id}/feedback:
+    post:
+      summary: 提交 SOP 步骤反馈
+      description: type 取值 unclear / not_applicable / better_way；content 不少于 10 字。
+      operationId: createTaskFeedback
+      parameters:
+        - name: task_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FeedbackCreate"
+      responses:
+        "201":
+          description: 反馈创建成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FeedbackCreated"
+        "404":
+          description: SOP 任务不存在
+        "422":
+          description: 参数校验失败（content 少于 10 字、type 非法等）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationError"
+  /api/sop/feedback:
+    get:
+      summary: 查询 SOP 反馈列表
+      description: 按模板、步骤、类型、状态筛选；模板负责岗位与知识管理员可见，其他岗位返回 403。
+      operationId: listFeedback
+      parameters:
+        - { name: org_id, in: query, required: true, schema: { type: string } }
+        - { name: site_id, in: query, required: true, schema: { type: string } }
+        - { name: template_id, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: task_id, in: query, required: false, schema: { type: string, format: uuid } }
+        - name: type
+          in: query
+          required: false
+          description: unclear / not_applicable / better_way
+          schema:
+            type: string
+            enum: [unclear, not_applicable, better_way]
+        - name: status
+          in: query
+          required: false
+          description: pending / accepted / rejected
+          schema:
+            type: string
+            enum: [pending, accepted, rejected]
+      responses:
+        "200":
+          description: 反馈列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FeedbackListResponse"
+        "403":
+          description: 非模板负责岗位且非知识管理员
+  /api/sop/feedback/{feedback_id}:
+    patch:
+      summary: 处理 SOP 反馈
+      description: status 取 accepted / rejected；rejected 必须填写 reply；accepted 可标记 target_version 进入下个版本。
+      operationId: updateFeedback
+      parameters:
+        - name: feedback_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FeedbackUpdate"
+      responses:
+        "200":
+          description: 处理结果
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FeedbackPatched"
+        "403":
+          description: 非模板负责岗位且非知识管理员
+        "404":
+          description: 反馈不存在
+        "422":
+          description: 参数校验失败（status 非法、rejected 未填 reply）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationError"
+  /api/sop/versions/{version}/release:
+    post:
+      summary: 发布新版本并汇总 release_notes 草稿
+      description: 自动汇总已采纳且标记进入该版本的反馈，写入 release_notes 草稿。
+      operationId: releaseVersion
+      parameters:
+        - name: version
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReleaseRequest"
+      responses:
+        "200":
+          description: release_notes 草稿
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReleaseNotesOut"
+components:
+  schemas:
+    FeedbackCreate:
+      type: object
+      required: [type, content]
+      properties:
+        type:
+          type: string
+          enum: [unclear, not_applicable, better_way]
+        content:
+          type: string
+          minLength: 10
+          description: 反馈内容，不少于 10 字
+    FeedbackCreated:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        org_id: { type: string }
+        site_id: { type: string }
+        template_id: { type: string, format: uuid }
+        task_id: { type: string, format: uuid }
+        step_no: { type: integer }
+        type: { type: string }
+        content: { type: string }
+        status: { type: string }
+        created_at: { type: string, format: date-time }
+    FeedbackUpdate:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [accepted, rejected]
+        reply:
+          type: string
+          nullable: true
+          description: rejected 时必填
+        target_version:
+          type: string
+          nullable: true
+          description: 采纳后标记进入的版本号
+    FeedbackPatched:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string }
+        reply: { type: string, nullable: true }
+        target_version: { type: string, nullable: true }
+        for_next_version: { type: boolean }
+        updated_at: { type: string, format: date-time }
+    FeedbackListResponse:
+      type: object
+      properties:
+        total: { type: integer }
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/FeedbackListItem"
+    FeedbackListItem:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        org_id: { type: string }
+        site_id: { type: string }
+        template_id: { type: string, format: uuid }
+        task_id: { type: string, format: uuid }
+        step_no: { type: integer }
+        type: { type: string }
+        content: { type: string }
+        status: { type: string }
+        reply: { type: string, nullable: true }
+        target_version: { type: string, nullable: true }
+        for_next_version: { type: boolean }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    ReleaseNotesOut:
+      type: object
+      properties:
+        version: { type: string }
+        org_id: { type: string }
+        site_id: { type: string }
+        draft: { type: string }
+        release_notes: { type: string }
+        included_feedback_ids:
+          type: array
+          items: { type: string, format: uuid }
+    ReleaseRequest:
+      type: object
+      required: [org_id, site_id]
+      properties:
+        org_id: { type: string }
+        site_id: { type: string }
+    ValidationError:
+      type: object
+      properties:
+        detail:
+          type: array
+          items:
+            type: object
