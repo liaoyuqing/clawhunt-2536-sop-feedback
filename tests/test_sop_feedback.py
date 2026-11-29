@@ -223,3 +223,19 @@ def test_cross_org_actor_is_forbidden(client, seeded_task):
         headers={**HEADERS_OWNER, "X-Actor-Org": "org-other-999"},
     )
     assert resp.status_code == 403, resp.text
+
+# ---------- 反向对照：匿名/无岗位头访问必须 403（不可未授权读取） ----------
+def test_anonymous_cannot_list_feedback(client, seeded_task):
+    """不带任何岗位头的匿名请求访问反馈列表返回 403。"""
+    resp = client.get(
+        "/api/sop/feedback",
+        params={"org_id": seeded_task["org_id"], "site_id": seeded_task["site_id"]},
+    )
+    assert resp.status_code == 403, resp.text
+
+
+def test_anonymous_cannot_patch_feedback(client, seeded_task):
+    """不带岗位头的匿名用户不能处理反馈。"""
+    fb = _create_feedback(client, seeded_task["task_id"], {"type": "unclear", "content": CONTENT_OK})
+    resp = client.patch(f"/api/sop/feedback/{fb.json()['id']}", json={"status": "accepted", "reply": "x"})
+    assert resp.status_code == 403, resp.text

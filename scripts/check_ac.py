@@ -101,6 +101,12 @@ def main() -> int:
     # RC3 跨组织越权：X-Actor-Org 与资源组织不一致 403
     rc3 = client.get("/api/sop/feedback", params={"org_id": ORG, "site_id": SITE}, headers={**OWNER, "X-Actor-Org": "org-other-999"})
     results.append(dict(ac="RC3", 状态项="跨组织(X-Actor-Org 不一致)访问反馈列表返回 403", 期望值="HTTP 403", 实测值=f"HTTP {rc3.status_code}", 通过=rc3.status_code == 403))
+    # RC4 匿名访问反馈列表 403（不可未授权读取）
+    rc4 = client.get("/api/sop/feedback", params={"org_id": ORG, "site_id": SITE})
+    results.append(dict(ac="RC4", 状态项="无岗位头的匿名请求访问反馈列表返回 403", 期望值="HTTP 403", 实测值=f"HTTP {rc4.status_code}", 通过=rc4.status_code == 403))
+    # RC5 匿名处理反馈 403
+    rc5 = client.patch(f"/api/sop/feedback/{fb_id}", json={"status": "accepted", "reply": "x"})
+    results.append(dict(ac="RC5", 状态项="无岗位头的匿名请求处理反馈返回 403", 期望值="HTTP 403", 实测值=f"HTTP {rc5.status_code}", 通过=rc5.status_code == 403))
     app.dependency_overrides.clear()
     engine.dispose()
 
