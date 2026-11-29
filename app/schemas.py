@@ -11,12 +11,23 @@ FeedbackStatus = Literal["pending", "accepted", "rejected"]
 
 class FeedbackCreate(BaseModel):
     type: FeedbackType = Field(..., description="反馈类型：unclear / not_applicable / better_way")
-    content: str = Field(..., min_length=10, description="反馈内容，不少于 10 字")
+    content: str = Field(..., min_length=10, description="反馈内容（去首尾空白后按 Unicode 字符计），不少于 10 字")
+
+    @field_validator("content", mode="before")
+    @classmethod
+    def _normalize_ws(cls, v):
+        # 归一化连续空白，避免用空格/换行等凑长度绕过 10 字限制。
+        if isinstance(v, str):
+            return " ".join(v.split())
+        return v
 
     @field_validator("content")
     @classmethod
-    def _strip(cls, v: str) -> str:
-        return v.strip()
+    def _require_min_codepoints(cls, v: str) -> str:
+        v = v.strip()
+        if len(v) < 10:
+            raise ValueError("content 去空白后长度不足 10 个字符")
+        return v
 
 
 class FeedbackCreated(BaseModel):

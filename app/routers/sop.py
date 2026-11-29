@@ -1,13 +1,13 @@
 """SOP 反馈与发布接口。"""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import models, schemas, services
 from ..database import get_db
-from ..deps import get_actor_id, get_actor_role, require_manager_role
+from ..deps import assert_org_scope, get_actor_id, get_actor_role, require_manager_role
 
 router = APIRouter(prefix="/api/sop", tags=["sop-feedback"])
 
@@ -23,6 +23,7 @@ def create_task_feedback(
     db: Session = Depends(get_db),
     actor_id: str = Depends(get_actor_id),
     x_actor_role: str = Depends(get_actor_role),
+    x_actor_org: str = Header(default="", alias="X-Actor-Org"),
 ) -> schemas.FeedbackCreated:
     """提交对某个 SOP 步骤的反馈（type：unclear / not_applicable / better_way）。"""
     task = db.execute(
@@ -30,6 +31,7 @@ def create_task_feedback(
     ).scalars().first()
     if task is None:
         raise HTTPException(status_code=404, detail="SOP 任务不存在")
+    assert_org_scope(x_actor_org, task.org_id)  # 组织绑定：禁止跨组织提交
 
     fb = services.create_feedback(
         db=db, org_id=task.org_id, site_id=task.site_id, template_id=task.template_id,
@@ -53,8 +55,10 @@ def list_feedback(
     site_id: str = Query(...),
     db: Session = Depends(get_db),
     _: str = Depends(require_manager_role),
+    x_actor_org: str = Header(default="", alias="X-Actor-Org"),
 ) -> schemas.FeedbackListResponse:
     """按模板、步骤、类型、状态筛选反馈；模板负责岗位与知识管理员可见。"""
+    assert_org_scope(x_actor_org, org_id)
     rows = services.list_feedback(
         db, org_id=org_id, site_id=site_id, template_id=template_id, task_id=task_id,
         type_=type, status_=status,
@@ -75,6 +79,7 @@ def update_feedback(
     db: Session = Depends(get_db),
     operator: str = Depends(get_actor_id),
     _: str = Depends(require_manager_role),
+    x_actor_org: str = Header(default="", alias="X-Actor-Org"),
 ) -> schemas.FeedbackPatched:
     """处理反馈：accepted / rejected；不采纳必须填写回复；采纳可标记进入下个版本。"""
     fb = db.execute(
@@ -83,6 +88,7 @@ def update_feedback(
     ).scalars().first()
     if fb is None:
         raise HTTPException(status_code=404, detail="反馈不存在")
+    assert_org_scope(x_actor_org, fb.org_id)  # 组织绑定：禁止跨组织处理
 
     fb = services.apply_feedback_decision(
         db=db, feedback=fb, status_=body.status, reply=body.reply,
@@ -101,8 +107,10 @@ def release_version(
     db: Session = Depends(get_db),
     operator: str = Depends(get_actor_id),
     _: str = Depends(require_manager_role),
+    x_actor_org: str = Header(default="", alias="X-Actor-Org"),
 ) -> schemas.ReleaseNotesOut:
     """发布新版本：自动汇总已采纳且标记进入该版本的反馈，写入 release_notes 草稿。"""
+    assert_org_scope(x_actor_org, body.org_id)
     release = services.build_release_notes(db, version=version, org_id=body.org_id, site_id=body.site_id, operator=operator)
     included = (
         db.execute(
@@ -130,8 +138,10 @@ def get_release_notes(
     site_id: str = Query(...),
     db: Session = Depends(get_db),
     _: str = Depends(require_manager_role),
+    x_actor_org: str = Header(default="", alias="X-Actor-Org"),
 ) -> schemas.ReleaseNotesOut:
     """读取 release_notes 草稿。"""
+    assert_org_scope(x_actor_org, org_id)
     release = db.execute(
         select(models.SopVersionRelease)
         .where(models.SopVersionRelease.org_id == org_id)

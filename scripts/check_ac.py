@@ -84,6 +84,23 @@ def main() -> int:
         r4 = client.patch(f"/api/sop/feedback/{fb_id}", json={"status": "accepted", "reply": "x", "target_version": "v1.2.0"}, headers=MEMBER)
         results.append(dict(ac="AC4", 状态项="非模板负责岗位处理反馈返回 403", 期望值="HTTP 403", 实测值=f"HTTP {r4.status_code}", 通过=r4.status_code == 403))
 
+
+    # ---------- 反向对照：证明安全/校验控制会变红（不是无条件放行） ----------
+    # RC1 空白凑长度：去空白后不足 10 字仍 422
+    rc1 = client.post(f"/api/sop/tasks/{task_id}/feedback", json={"type": "unclear", "content": "  a   b   c  "}, headers=MEMBER)
+    results.append(dict(ac="RC1", 状态项="空白凑长度(去空白后<10字)仍返回 422", 期望值="HTTP 422", 实测值=f"HTTP {rc1.status_code}", 通过=rc1.status_code == 422))
+    # RC2 网关校验：开启 GATEWAY_REQUIRED 后无签名 401
+    os.environ["GATEWAY_REQUIRED"] = "true"
+    os.environ["GATEWAY_SHARED_SECRET"] = "s3cr3t-demo"
+    rc2 = client.patch("/api/sop/feedback/whatever", json={"status": "accepted", "reply": "x"}, headers=OWNER)
+    results.append(dict(ac="RC2", 状态项="开启网关校验后缺少签名的处理请求返回 401", 期望值="HTTP 401", 实测值=f"HTTP {rc2.status_code}", 通过=rc2.status_code == 401))
+    rc2b = client.patch("/api/sop/feedback/whatever", json={"status": "accepted", "reply": "x"}, headers={**OWNER, "X-Gateway-Signature": "s3cr3t-demo"})
+    results.append(dict(ac="RC2b", 状态项="带正确网关签名后通过鉴权进入业务层(反馈不存在→404)", 期望值="HTTP 404", 实测值=f"HTTP {rc2b.status_code}", 通过=rc2b.status_code == 404))
+    os.environ.pop("GATEWAY_REQUIRED", None)
+    os.environ.pop("GATEWAY_SHARED_SECRET", None)
+    # RC3 跨组织越权：X-Actor-Org 与资源组织不一致 403
+    rc3 = client.get("/api/sop/feedback", params={"org_id": ORG, "site_id": SITE}, headers={**OWNER, "X-Actor-Org": "org-other-999"})
+    results.append(dict(ac="RC3", 状态项="跨组织(X-Actor-Org 不一致)访问反馈列表返回 403", 期望值="HTTP 403", 实测值=f"HTTP {rc3.status_code}", 通过=rc3.status_code == 403))
     app.dependency_overrides.clear()
     engine.dispose()
 

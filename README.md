@@ -27,7 +27,11 @@
 | POST | /api/sop/versions/{version}/release | 发布新版本，自动汇总已采纳且标记进入该版本的反馈到 release_notes 草稿 |
 | GET | /api/sop/versions/{version}/release | 回读 release_notes 草稿 |
 
-岗位授权以请求头 X-Actor-Role 演示：template_owner / knowledge_admin 可处理与查看，其他岗位返回 403。
+## 鉴权与信任边界（防越权）
+- 岗位白名单：template_owner / knowledge_admin 可处理与查看反馈，其他岗位返回 403。
+- 网关信任：生产开启环境变量 `GATEWAY_REQUIRED=true` 时，必须携带与 `GATEWAY_SHARED_SECRET`（仅从环境变量读取）一致的 `X-Gateway-Signature`，否则 401；应用不无条件信任客户端自填岗位头。
+- 组织绑定：若请求声明 `X-Actor-Org`，必须与目标资源 org_id 一致，否则 403，防止跨组织越权。
+- 本地/测试期可关闭网关校验，仅用于演示；接入统一网关时由网关注入岗位与签名。
 
 ## 安装与运行
 ```bash
@@ -43,7 +47,7 @@ python -m pytest -v
 python scripts/check_ac.py
 ```
 
-预期输出：14 passed；scripts/check_ac.py 打印每条 AC 的期望值、实测值与通过标志，并写入
+预期输出：17 passed；scripts/check_ac.py 打印每条 AC 的期望值、实测值与通过标志，并写入
 docs/checks/ac-states.log、docs/checks/ac-results.json。
 
 ## 验收标准对照
@@ -53,6 +57,8 @@ docs/checks/ac-states.log、docs/checks/ac-results.json。
 | AC2 | 不采纳且未填回复返回 422 | tests/test_sop_feedback.py::test_ac2_reject_without_reply_returns_422；docs/checks/ac-states.log |
 | AC3 | 标记进入下个版本的反馈出现在发布时的 release_notes 草稿 | tests/test_sop_feedback.py::test_ac3_next_version_feedback_in_release_notes；docs/checks/ac-states.log |
 | AC4 | 非模板负责岗位处理反馈返回 403 | tests/test_sop_feedback.py::test_ac4_member_cannot_patch_feedback；docs/checks/ac-states.log |
+
+反向对照（证明控制会变红，不是无条件放行）：RC1 空白凑长度仍 422、RC2 开启网关校验后无签名 401、RC2b 带正确签名进入业务层、RC3 跨组织 403，详见 docs/checks/ac-states.log 与 ac-results.json。
 
 ## 说明与边界
 - 依赖接口桩：岗位授权（X-Actor-Role）与处理结果通知（SopNotificationLog）为桩实现；接入统一鉴权与消息中心时替换 app/deps.py 与 app/services.py 中的对应调用即可。

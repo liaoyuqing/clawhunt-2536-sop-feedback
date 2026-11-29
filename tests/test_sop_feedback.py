@@ -191,3 +191,35 @@ def test_invalid_feedback_type_returns_422(client, seeded_task):
 def test_missing_task_returns_404(client, seeded_task):
     resp = _create_feedback(client, "not-a-task", {"type": "unclear", "content": CONTENT_OK})
     assert resp.status_code == 404, resp.text
+
+# ---------- 反向对照：空白凑长度、网关签名、跨组织越权 ----------
+def test_ac1_whitespace_padding_returns_422(client, seeded_task):
+    """用空格/换行凑到 10+ 字符但去空白后不足 10 字，仍应 422。"""
+    resp = _create_feedback(client, seeded_task["task_id"], {"type": "unclear", "content": "  a   b   c  "})
+    assert resp.status_code == 422, resp.text
+
+
+def test_gateway_required_rejects_unsigned_request(client, seeded_task, monkeypatch):
+    """开启网关校验后，缺少/错误签名返回 401，证明不是无条件信任客户端岗位头。"""
+    monkeypatch.setenv("GATEWAY_REQUIRED", "true")
+    monkeypatch.setenv("GATEWAY_SHARED_SECRET", "s3cr3t-demo")
+    resp = client.patch(
+        f"/api/sop/feedback/whatever", json={"status": "accepted", "reply": "x"}, headers=HEADERS_OWNER
+    )
+    assert resp.status_code == 401, resp.text
+    ok = client.patch(
+        f"/api/sop/feedback/whatever",
+        json={"status": "accepted", "reply": "x"},
+        headers={**HEADERS_OWNER, "X-Gateway-Signature": "s3cr3t-demo"},
+    )
+    assert ok.status_code == 404, ok.text  # 通过网关校验后进入业务层，反馈不存在
+
+
+def test_cross_org_actor_is_forbidden(client, seeded_task):
+    """声明了其它组织 X-Actor-Org 的请求返回 403，防止跨组织越权。"""
+    resp = client.get(
+        "/api/sop/feedback",
+        params={"org_id": seeded_task["org_id"], "site_id": seeded_task["site_id"]},
+        headers={**HEADERS_OWNER, "X-Actor-Org": "org-other-999"},
+    )
+    assert resp.status_code == 403, resp.text

@@ -1,4 +1,4 @@
-# AC 实测记录（生成时间 2026-11-29T12:49:18.261110+00:00）
+# AC 实测记录（生成时间 2026-11-29T14:02:58.004789+00:00）
 
 | AC | 状态项 | 期望值 | 实测值 | 证据文件 |
 | --- | --- | --- | --- | --- |
@@ -6,3 +6,7 @@
 | AC2 | 不采纳且未填回复返回 422 | HTTP 422 | HTTP 422 | docs/checks/ac-results.json |
 | AC3 | 标记进入下个版本的反馈出现在发布时的 release_notes 草稿 | HTTP 200 且草稿含反馈内容(这个步骤的描述我看不懂，请补充更具体的操作指引。) | HTTP 200，草稿含反馈内容=True | docs/checks/ac-results.json |
 | AC4 | 非模板负责岗位处理反馈返回 403 | HTTP 403 | HTTP 403 | docs/checks/ac-results.json |
+| RC1 | 空白凑长度(去空白后<10字)仍返回 422 | HTTP 422 | HTTP 422 | docs/checks/ac-results.json |
+| RC2 | 开启网关校验后缺少签名的处理请求返回 401 | HTTP 401 | HTTP 401 | docs/checks/ac-results.json |
+| RC2b | 带正确网关签名后通过鉴权进入业务层(反馈不存在→404) | HTTP 404 | HTTP 404 | docs/checks/ac-results.json |
+| RC3 | 跨组织(X-Actor-Org 不一致)访问反馈列表返回 403 | HTTP 403 | HTTP 403 | docs/checks/ac-results.json |
